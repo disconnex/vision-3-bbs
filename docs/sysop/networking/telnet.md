@@ -325,8 +325,9 @@ The most reliable method because it detects the actual usable terminal area, acc
 
 - Waits up to 3 seconds for CPR response
 - Response parsed with regex: `\033\[(\d+);(\d+)R`
-- Columns and rows are each capped at 255. Fewer than 20 columns defaults to
-  80 columns. Fewer than 10 rows defaults to 25 rows.
+- Columns and rows are each capped at 255
+- A report of fewer than 20 columns or 10 rows means the terminal ignored the
+  move to the corner (mTelnet does), so the report is dropped and NAWS is used
 
 #### 2. NAWS — Fallback
 

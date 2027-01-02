@@ -377,8 +377,6 @@ func TestDetectTerminalSize_CPR(t *testing.T) {
 		{"50 rows", "\033[50;80R", 80, 50},
 		{"rows capped at 255", "\033[300;132R", 132, 255},
 		{"columns capped at 255", "\033[24;300R", 255, 24},
-		{"implausibly narrow uses 80", "\033[24;10R", 80, 24},
-		{"implausibly short uses 25", "\033[5;80R", 80, 25},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -449,6 +447,39 @@ func TestDetectTerminalSize_FallsBackToNAWS(t *testing.T) {
 			t.Errorf("DetectTerminalSize() = %d, %d, %q; want 80, 25, NAWS", w, h, method)
 		}
 	})
+}
+
+// mTelnet ignores a cursor move past its edges instead of clamping it, so its
+// report gives wherever the cursor already was. Padding that out to 80x25 put
+// bottom-row prompts off a screen that had said it was 24 rows.
+func TestDetectTerminalSize_IgnoredCornerMoveUsesNAWS(t *testing.T) {
+	naws := []byte{IAC, SB, OptNAWS, 0, 80, 0, 24, IAC, SE}
+
+	tests := []struct {
+		name         string
+		naws         []byte
+		report       string
+		wantW, wantH int
+	}{
+		{"cursor never left the left edge", naws, "\033[8;1R", 80, 24},
+		{"low on the screen but at the left edge", naws, "\033[20;1R", 80, 24},
+		{"implausibly short", naws, "\033[5;80R", 80, 24},
+		{"client never sent a size", nil, "\033[8;1R", 80, 25},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tc := NewTelnetConn(newFakeConn([]byte(tt.report)))
+			tc.processNegotiationBytes(tt.naws)
+
+			w, h, method := tc.DetectTerminalSize()
+			if w != tt.wantW || h != tt.wantH || method != "NAWS" {
+				t.Errorf("DetectTerminalSize() = %d, %d, %q; want %d, %d, NAWS", w, h, method, tt.wantW, tt.wantH)
+			}
+			if gw, gh := tc.WindowSize(); gw != tt.wantW || gh != tt.wantH {
+				t.Errorf("WindowSize() = %dx%d, want %dx%d", gw, gh, tt.wantW, tt.wantH)
+			}
+		})
+	}
 }
 
 func TestDetectTerminalSize_NAWSKeepsTallWindowWithoutCPR(t *testing.T) {

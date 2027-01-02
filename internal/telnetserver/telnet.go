@@ -762,6 +762,12 @@ func (tc *TelnetConn) WindowSize() (width, height int) {
 	return tc.width, tc.height
 }
 
+// A cursor report below these cannot be the bottom-right corner of a screen.
+const (
+	minReportedCols = 20
+	minReportedRows = 10
+)
+
 // DetectTerminalSize performs terminal size detection using ANSI cursor position
 // reporting (CPR) as the primary method, with NAWS fallback and 80x25 defaults.
 // CPR is the most reliable method because it detects the actual usable area,
@@ -882,18 +888,12 @@ func (tc *TelnetConn) detectViaCursorPositioning() (width, height int, err error
 
 	slog.Info("telnet raw ANSI cursor position", "width", cols, "height", rows)
 
-	if cols > 255 {
-		cols = 255
-	}
-	if rows > 255 {
-		rows = 255
-	}
-	if cols < 20 {
-		cols = 80
-	}
-	if rows < 10 {
-		rows = 25
+	// Some terminals (mTelnet) ignore a move past their edges rather than clamp
+	// it, and report wherever the cursor already was. That says nothing about
+	// the screen, so let the caller use the size from NAWS.
+	if cols < minReportedCols || rows < minReportedRows {
+		return 0, 0, fmt.Errorf("implausible CPR size %dx%d: cursor did not reach the corner", cols, rows)
 	}
 
-	return cols, rows, nil
+	return min(cols, 255), min(rows, 255), nil
 }
